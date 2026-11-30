@@ -22,7 +22,7 @@ def response(data=None, status=200, content=b"", headers=None):
 
 class ModelConfigurationTests(unittest.TestCase):
     def test_image_configuration_is_complete(self):
-        self.assertEqual(app.APP_VERSION, "4.2.1")
+        self.assertEqual(app.APP_VERSION, "4.2.2")
         self.assertEqual(len(app.MODEL_QUALITY), 15)
         for model, qualities in app.MODEL_QUALITY.items():
             with self.subTest(model=model):
@@ -50,15 +50,41 @@ class ModelConfigurationTests(unittest.TestCase):
         models = [model for model in app.VIDEO_MODELS if model not in app.VIDEO_MODEL_GROUPS]
         for group in app.VIDEO_MODEL_GROUPS.values():
             models.extend(group)
-        self.assertEqual(len(models), 11)
+        expected = [
+            "sd-2-fast-480", "sd-2-fast-720", "sd-2-mini-480", "sd-2-mini-720",
+            "sd-2-vip-480", "sd-2-vip-720", "sd-2-vip-1080", "sd-2-vip-4k",
+            "sd-2.5-480", "sd-2.5-720", "sd-2.5-1080", "sd-2.5-4k",
+            "sd-2.5-flash-480", "sd-2.5-flash-720", "wan-3.0-480", "wan-3.0-720",
+            "Doubao-Seedance-2.0", "Doubao-Seedance-2.0-fast", "Doubao-Seedance-2.0-mini",
+            "Doubao-Seedance-2.5", "minimax-h3",
+        ]
+        self.assertCountEqual(models, expected)
         for model in models:
             for config in (app.VIDEO_MODEL_DURATIONS, app.VIDEO_PROMPT_LIMIT,
                            app.VIDEO_MODEL_ORIENTATIONS, app.VIDEO_MODEL_MAX_IMAGES_BASE,
                            app.VIDEO_MODEL_MAX_VIDEOS, app.VIDEO_MODEL_MAX_AUDIOS):
                 self.assertIn(model, config)
-        self.assertEqual(app.VIDEO_MODEL_DURATIONS["muse-video"], list(map(str, range(4, 31))))
-        self.assertEqual(app.VIDEO_MODEL_ORIENTATIONS["muse-video"], {})
-        self.assertEqual(app.VIDEO_MODEL_RATIOS["muse-video"], ["9:16", "16:9"])
+        for model in app.VIDEO_MODEL_SEEDANCE:
+            self.assertIn(model, models)
+            self.assertIn(model, app.VIDEO_MODEL_RESOLUTIONS)
+
+    def test_sd_mini_models_match_documented_constraints(self):
+        expected_models = ["sd-2-mini-480", "sd-2-mini-720"]
+        expected_ratios = ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"]
+        for model in expected_models:
+            with self.subTest(model=model):
+                self.assertIn(model, app.VIDEO_MODEL_GROUPS["sd-2 ▸"])
+                self.assertEqual(app.VIDEO_MODEL_DURATIONS[model], [str(i) for i in range(4, 16)])
+                self.assertEqual(app.VIDEO_PROMPT_LIMIT[model], 10000)
+                self.assertEqual(app.VIDEO_MODEL_ORIENTATIONS[model], {
+                    "横屏": "landscape", "竖屏": "portrait",
+                })
+                self.assertEqual(app.VIDEO_MODEL_RATIOS[model], expected_ratios)
+                self.assertEqual(app.VIDEO_MODEL_MAX_IMAGES_BASE[model], 9)
+                self.assertEqual(app.VIDEO_MODEL_MAX_VIDEOS[model], 3)
+                self.assertEqual(app.VIDEO_MODEL_MAX_AUDIOS[model], 3)
+                self.assertEqual(app.VIDEO_MODEL_MAX_IMAGE_TOTAL_BYTES[model], 30 * 1024 * 1024)
+                self.assertEqual(app.VIDEO_MODEL_MAX_TOTAL_REFS[model], 12)
 
 
 class WorkerTests(unittest.TestCase):
@@ -190,7 +216,7 @@ class WorkerTests(unittest.TestCase):
             worker._generate_one(0)
         self.post.assert_not_called()
 
-    def video_worker(self, model="muse-video", ratio="9:16"):
+    def video_worker(self, model="sd-2.5-flash-480", ratio="9:16"):
         return app.VideoGenerateThread(
             "test-key", "test prompt", "landscape", "5", model=model, sd_ratio=ratio,
             image_url=["https://example.com/image.png"],
@@ -198,8 +224,8 @@ class WorkerTests(unittest.TestCase):
             audio_refs=["https://example.com/audio.mp3"],
         )
 
-    def test_muse_payload_and_documented_video_result(self):
-        self.post.side_effect = [response({"id": "video/1", "status": "IN_PROGRESS"})]
+    def test_flash_payload_and_documented_video_result(self):
+        self.post.side_effect = [response({"id": "video/1", "status": "IN_PROGRESS"}, status=201)]
         self.get.side_effect = [
             response({"success": True, "data": {"status": "completed", "result_url": "https://example.com/video.mp4"}}),
             response(content=b"video bytes"),
@@ -210,15 +236,16 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(done, [(0, b"video bytes")])
         self.assertFalse(errors)
         payload = self.post.call_args_list[0].kwargs["json"]
-        self.assertNotIn("orientation", payload)
-        self.assertNotIn("size", payload)
+        self.assertEqual(payload["orientation"], "landscape")
+        self.assertNotIn("content", payload)
         self.assertEqual(payload["ratio"], "9:16")
         self.assertEqual(len(payload["images"]), 1)
         self.assertEqual(len(payload["videos"]), 1)
         self.assertEqual(len(payload["audios"]), 1)
         self.assertEqual(self.get.call_args_list[0].args[0],
-                         "https://www.hfsyapi.cn/v1/video/query?id=video%2F1")
+                         "https://www.hfsyapi.cn/v1/video/query/video%2F1")
         self.assertEqual(self.get.call_args_list[1].args[0], "https://example.com/video.mp4")
+        self.assertNotIn("headers", self.get.call_args_list[1].kwargs)
 
     def test_existing_video_orientation_and_result_compatibility(self):
         self.post.side_effect = [response({"id": "video-1"})]
@@ -231,6 +258,60 @@ class WorkerTests(unittest.TestCase):
         worker._generate_one(0)
         self.assertEqual(self.post.call_args_list[0].kwargs["json"]["orientation"], "landscape")
         self.assertEqual(self.post.call_args_list[0].kwargs["json"]["size"], "large")
+
+    def test_seedance_uses_documented_content_payload(self):
+        self.post.side_effect = [response(status=429), response({"id": "seedance-1", "status": "IN_PROGRESS"}, status=202)]
+        self.get.side_effect = [
+            response({"success": True, "data": {"status": "completed", "video_url": "https://example.com/video.mp4"}}),
+            response(content=b"video bytes"),
+        ]
+        worker = self.video_worker("Doubao-Seedance-2.0")
+        worker.prompt = "@image1, @video1, @audio1"
+        worker.generate_audio = False
+        worker._generate_one(0)
+
+        payload = self.post.call_args.kwargs["json"]
+        self.assertEqual(payload, {
+            "model": "Doubao-Seedance-2.0",
+            "content": [
+                {"type": "text", "text": "@图片1, @视频1, @音频1"},
+                {"type": "image_url", "image_url": {"url": "https://example.com/image.png"},
+                 "role": "reference_image"},
+                {"type": "video_url", "video_url": {"url": "https://example.com/reference.mp4"},
+                 "role": "reference_video"},
+                {"type": "audio_url", "audio_url": {"url": "https://example.com/audio.mp3"},
+                 "role": "reference_audio"},
+            ],
+            "resolution": "720p", "ratio": "9:16", "duration": 5, "generate_audio": False,
+        })
+        self.assertEqual(self.get.call_args_list[0].args[0],
+                         "https://www.hfsyapi.cn/v1/video/query/seedance-1")
+        first, retry = self.post.call_args_list
+        self.assertTrue(first.kwargs["headers"]["Idempotency-Key"])
+        self.assertEqual(first.kwargs["headers"]["Idempotency-Key"], retry.kwargs["headers"]["Idempotency-Key"])
+        self.assertNotIn("headers", self.get.call_args_list[-1].kwargs)
+
+    def test_sd_mini_request_payload_uses_selected_model(self):
+        for model in ("sd-2-mini-480", "sd-2-mini-720"):
+            with self.subTest(model=model):
+                self.post.side_effect = [response({"id": "video-1"})]
+                self.get.side_effect = [
+                    response({"data": {"status": "completed", "result_url": "https://example.com/video.mp4"}}),
+                    response(content=b"video bytes"),
+                ]
+                self.post.reset_mock()
+                self.get.reset_mock()
+                worker = self.video_worker(model)
+                worker.sd_size = "large"
+                worker._generate_one(0)
+
+                self.assertEqual(self.post.call_args.kwargs["json"], {
+                    "model": model, "prompt": "test prompt", "duration": 5, "watermark": False,
+                    "orientation": "landscape", "size": "large", "ratio": "9:16",
+                    "images": ["https://example.com/image.png"],
+                    "videos": ["https://example.com/reference.mp4"],
+                    "audios": ["https://example.com/audio.mp3"],
+                })
 
     def test_video_success_status_aliases_are_terminal(self):
         for status in ("succeeded", "complete"):
@@ -259,7 +340,7 @@ class WorkerTests(unittest.TestCase):
         self.assertFalse(done)
         self.assertIn("moderation", errors[0][1])
         self.get.assert_called_once_with(
-            "https://www.hfsyapi.cn/v1/video/query?id=video-1",
+            "https://www.hfsyapi.cn/v1/video/query/video-1",
             headers={"Authorization": "Bearer test-key", "Content-Type": "application/json"},
             timeout=(10, 30),
         )
@@ -300,7 +381,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.post.call_count, 1)
         self.assertEqual(self.get.call_count, 5)
         for call in self.get.call_args_list[:-1]:
-            self.assertEqual(call.args[0], "https://www.hfsyapi.cn/v1/video/query?id=existing-video")
+            self.assertEqual(call.args[0], "https://www.hfsyapi.cn/v1/video/query/existing-video")
 
 
 class ModelInterfaceTests(unittest.TestCase):
@@ -360,20 +441,69 @@ class ModelInterfaceTests(unittest.TestCase):
         self.assertEqual(self.warning.call_count, 2)
         self.window.scheduler.enqueue.assert_not_called()
 
-    def test_muse_and_existing_video_control_switches(self):
-        self.select_video("muse-video")
+    def test_seedance_and_existing_video_control_switches(self):
+        self.select_video("Doubao-Seedance-2.5")
         self.assertTrue(self.window.video_size_combo.isHidden())
         self.assertTrue(self.window.video_orientation_label.isHidden())
         self.assertFalse(self.window.vid_ratio_combo.isHidden())
         self.assertFalse(self.window.vid_video_ref_card.isHidden())
-        self.assertEqual(self.window.vid_ratio_combo.count(), 3)
-        self.assertEqual(self.window.video_duration_combo.count(), 27)
+        sizes = self.window.vid_size_combo
+        self.assertEqual([sizes.itemText(i) for i in range(sizes.count())], ["480p", "720p", "1080p"])
+        self.assertEqual(sizes.currentText(), "720p")
+        self.assertFalse(self.window.video_generate_audio_checkbox.isHidden())
         self.select_video("sd-2.5-720")
         self.assertFalse(self.window.video_size_combo.isHidden())
         self.assertFalse(self.window.vid_size_combo.isHidden())
+        self.assertEqual([sizes.itemText(i) for i in range(sizes.count())], ["自适应", "large", "small"])
+        self.assertTrue(self.window.video_generate_audio_checkbox.isHidden())
         self.select_video("wan-3.0-720")
         self.assertTrue(self.window.vid_video_ref_card.isHidden())
         self.assertFalse(self.window.vid_audio_ref_card.isHidden())
+
+    def test_sd_mini_models_accept_full_reference_quota_and_require_image_for_video(self):
+        for model in ("sd-2-mini-480", "sd-2-mini-720"):
+            with self.subTest(model=model):
+                self.select_video(model)
+                self.window.video_prompt_input.setPlainText("test")
+                self.assertEqual(
+                    [self.window.video_duration_combo.itemText(i)
+                     for i in range(self.window.video_duration_combo.count())],
+                    [str(i) for i in range(4, 16)],
+                )
+                self.assertIn("21:9", [
+                    self.window.vid_ratio_combo.itemText(i)
+                    for i in range(self.window.vid_ratio_combo.count())
+                ])
+
+                self.window._vid_img_ref_data_list = [
+                    {"url": f"https://example.com/image-{i}.png"} for i in range(6)
+                ]
+                self.window._vid_video_ref_url_list = [
+                    f"https://example.com/video-{i}.mp4" for i in range(3)
+                ]
+                self.window._vid_audio_ref_url_list = [
+                    f"https://example.com/audio-{i}.mp3" for i in range(3)
+                ]
+                self.window.on_generate_video()
+                task = self.window.scheduler.enqueue.call_args.args[0]
+                self.assertEqual(task.params["model"], model)
+                self.assertEqual(len(task.params["image_url"]), 6)
+                self.assertEqual(len(task.params["video_refs"]), 3)
+                self.assertEqual(len(task.params["audio_refs"]), 3)
+
+                self.window.scheduler.enqueue.reset_mock()
+                self.window._vid_img_ref_data_list.append({"url": "https://example.com/extra.png"})
+                self.window.on_generate_video()
+                self.assertIn("12", self.warning.call_args.args[-1])
+                self.window.scheduler.enqueue.assert_not_called()
+                self.warning.reset_mock()
+                self.window._vid_img_ref_data_list = []
+                self.window._vid_video_ref_url_list = ["https://example.com/video.mp4"]
+                self.window._vid_audio_ref_url_list = []
+                self.window.on_generate_video()
+                self.warning.assert_called_once()
+                self.assertIn("至少需要 1 张参考图片", self.warning.call_args.args[-1])
+                self.window.scheduler.enqueue.assert_not_called()
 
     def test_reference_preview_and_mentions_use_matching_tokens(self):
         self.select_video("sd-2.5-720")
@@ -387,6 +517,43 @@ class ModelInterfaceTests(unittest.TestCase):
         buttons = self.window.vid_img_ref_preview_layout.itemAt(0).widget().findChildren(app.QPushButton)
         self.assertTrue(any("@image1" in button.text() for button in buttons))
 
+    def test_flash_reference_quota_and_models_without_video_input(self):
+        self.window.video_prompt_input.setPlainText("test")
+        for model in ("sd-2.5-flash-480", "sd-2.5-flash-720"):
+            with self.subTest(model=model):
+                self.select_video(model)
+                self.window._vid_img_ref_data_list = [{"url": "https://example.com/ref.png"}] * 10
+                self.window._vid_video_ref_url_list = ["https://example.com/ref.mp4"] * 5
+                self.window._vid_audio_ref_url_list = ["https://example.com/ref.mp3"] * 5
+                self.window.scheduler.enqueue.reset_mock()
+                self.window.on_generate_video()
+                self.window.scheduler.enqueue.assert_called_once()
+                self.window._vid_video_ref_url_list.append("https://example.com/extra.mp4")
+                self.window.on_generate_video()
+                self.window.scheduler.enqueue.assert_called_once()
+                self.assertIn("5", self.warning.call_args.args[-1])
+        for model in ("sd-2-vip-1080", "sd-2-vip-4k", "sd-2.5-4k"):
+            with self.subTest(model=model):
+                self.select_video(model)
+                self.assertTrue(self.window.vid_video_ref_card.isHidden())
+                self.assertEqual(self.window._vid_video_ref_url_list, [])
+                self.assertEqual(self.window._current_max_videos(), 0)
+
+    def test_seedance_audio_only_depends_on_model(self):
+        self.select_video("Doubao-Seedance-2.0-mini")
+        self.window.video_prompt_input.setPlainText("@音频1")
+        self.window._vid_audio_ref_url_list = ["https://example.com/music.mp3"]
+        self.window.on_generate_video()
+        self.window.scheduler.enqueue.assert_not_called()
+        self.select_video("Doubao-Seedance-2.5")
+        self.window.video_prompt_input.setPlainText("@audio1")
+        self.window.on_generate_video()
+        self.window.scheduler.enqueue.assert_called_once()
+        self.window._vid_audio_ref_url_list = ["data:audio/mp3;base64,dGVzdA=="]
+        self.window.on_generate_video()
+        self.window.scheduler.enqueue.assert_called_once()
+        self.assertIn("Base64", self.warning.call_args.args[-1])
+
     def test_total_reference_count_blocks_generation(self):
         self.select_video("sd-2-fast-480")
         self.window.video_prompt_input.setPlainText("test")
@@ -399,15 +566,19 @@ class ModelInterfaceTests(unittest.TestCase):
         self.assertIn("12", self.warning.call_args.args[-1])
         self.window.scheduler.enqueue.assert_not_called()
 
-    def test_muse_task_has_ratio_without_orientation(self):
-        self.select_video("muse-video")
+    def test_seedance_task_has_ratio_resolution_and_audio_choice(self):
+        self.select_video("Doubao-Seedance-2.5")
         self.window.video_prompt_input.setPlainText("test")
         self.window.vid_ratio_combo.setCurrentText("16:9")
+        self.window.vid_size_combo.setCurrentText("1080p")
+        self.window.video_generate_audio_checkbox.setChecked(False)
         self.window.on_generate_video()
         task = self.window.scheduler.enqueue.call_args.args[0]
         self.assertIsNone(task.params["size"])
         self.assertEqual(task.params["sd_ratio"], "16:9")
         self.assertEqual(task.params["orientation_label"], "16:9")
+        self.assertEqual(task.params["video_resolution"], "1080p")
+        self.assertIs(task.params["generate_audio"], False)
         self.warning.assert_not_called()
 
     def test_video_task_card_shows_download_progress(self):
