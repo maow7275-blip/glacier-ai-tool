@@ -1,8 +1,8 @@
 {
-  "version": "4.2.1",
-  "notes": "修复图片查询 404 和视频任务持续显示生成中的问题，下载期间显示下载中，查询错误及时提示。",
+  "version": "4.2.2",
+  "notes": "同步 HFSY 当前 21 个视频生成模型，新增豆包 Seedance、SD 2.5 Flash 及高分辨率型号，并更新时长、比例与素材限制。",
   "windows": {
-    "url": "https://www.updateglacieraiw.com/downloads/GlacierAI_V4.2.1.exe",
-    "sha256": "48c0a6788093a97c5c98ed230e4e3837d82370865965179b5a2cc38827083d16"
+    "url": "https://www.updateglacieraiw.com/downloads/GlacierAI_V4.2.2.exe",
+    "sha256": "75fd5f9d14e40002a84aefdec7e2b2fe83311ed50ed7170ee4c6114398427faf"
   }
 }
