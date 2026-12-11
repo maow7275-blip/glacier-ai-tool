@@ -25,7 +25,7 @@ from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize, QPoint, QRect, QTimer, 
 from PyQt5.QtGui import QPixmap, QImage, QFont, QColor, QIcon, QPainter, QLinearGradient, QBrush, QPen, QPainterPath, QCursor
 
 
-APP_VERSION = "4.2.2"
+APP_VERSION = "4.2.3"
 UPDATE_MANIFEST_URLS = (
     "https://www.updateglacieraiw.com/update.json",
     "https://raw.githubusercontent.com/maow7275-blip/glacier-ai-tool/main/update.json",
@@ -451,9 +451,7 @@ def get_or_make_thumb_for_video(video_path):
     except Exception:
         return None
 
-# HFSY /docs/api 的在线目录（/api/pricing），不含独立的视频超分流程。
-VIDEO_MODELS = ["sd-2 ▸", "sd-2.5 ▸", "Doubao Seedance ▸", "wan-3.0 ▸",
-                "minimax-h3"]
+# HFSY 的在线 API 文档按模型广场的在售目录展示模型。
 VIDEO_MODEL_GROUPS = {
     "sd-2 ▸": [
         "sd-2-fast-480", "sd-2-fast-720", "sd-2-mini-480", "sd-2-mini-720",
@@ -461,178 +459,103 @@ VIDEO_MODEL_GROUPS = {
     ],
     "sd-2.5 ▸": [
         "sd-2.5-480", "sd-2.5-720", "sd-2.5-1080", "sd-2.5-4k",
-        "sd-2.5-flash-480", "sd-2.5-flash-720",
+        "sd-2.5-flash-480", "sd-2.5-flash-720", "sd-2.5-flash-720-fixed",
+        "sd-2.5-480-fixed", "sd-2.5-480-fixed-nv",
+        "sd-2.5-480-nv", "sd-2.5-720-nv", "sd-2.5-1080-nv", "sd-2.5-4k-nv",
     ],
     "Doubao Seedance ▸": [
         "Doubao-Seedance-2.0", "Doubao-Seedance-2.0-fast",
         "Doubao-Seedance-2.0-mini", "Doubao-Seedance-2.5",
     ],
     "wan-3.0 ▸": ["wan-3.0-480", "wan-3.0-720"],
+    "HappyWan ▸": [
+        "happywan-480", "happywan-720", "happywan-1080",
+        "happywan-480-nv", "happywan-720-nv", "happywan-1080-nv",
+        "happywan-480-fixed-nv", "happywan-720-fixed-nv", "happywan-1080-fixed-nv",
+    ],
 }
+VIDEO_MODELS = [*VIDEO_MODEL_GROUPS, "minimax-h3"]
 VIDEO_MODELS_HIDDEN = []
-VIDEO_MODEL_SEEDANCE = {
-    "Doubao-Seedance-2.0", "Doubao-Seedance-2.0-fast",
-    "Doubao-Seedance-2.0-mini", "Doubao-Seedance-2.5",
-}
+VIDEO_MODEL_SD2 = VIDEO_MODEL_GROUPS["sd-2 ▸"]
+VIDEO_MODEL_SD25 = VIDEO_MODEL_GROUPS["sd-2.5 ▸"]
+VIDEO_MODEL_SEEDANCE = set(VIDEO_MODEL_GROUPS["Doubao Seedance ▸"])
+VIDEO_MODEL_WAN = VIDEO_MODEL_GROUPS["wan-3.0 ▸"]
+VIDEO_MODEL_HAPPYWAN = VIDEO_MODEL_GROUPS["HappyWan ▸"]
+VIDEO_MODEL_KEYFRAMES = set(VIDEO_MODEL_SD25 + VIDEO_MODEL_HAPPYWAN)
 VIDEO_MODEL_RESOLUTIONS = {
     "Doubao-Seedance-2.0": ["480p", "720p", "1080p", "4k"],
     "Doubao-Seedance-2.0-fast": ["480p", "720p"],
     "Doubao-Seedance-2.0-mini": ["480p", "720p"],
     "Doubao-Seedance-2.5": ["480p", "720p", "1080p"],
 }
-VIDEO_MODEL_DEFAULT_RATIOS = {model: "16:9" for model in VIDEO_MODEL_SEEDANCE}
-VIDEO_MODEL_AUDIO_REQUIRES_VISUAL = {
-    "Doubao-Seedance-2.0", "Doubao-Seedance-2.0-fast", "Doubao-Seedance-2.0-mini",
+VIDEO_MODEL_DEFAULT_RATIOS = dict.fromkeys(VIDEO_MODEL_SEEDANCE, "16:9")
+VIDEO_MODEL_AUDIO_REQUIRES_VISUAL = VIDEO_MODEL_SEEDANCE - {"Doubao-Seedance-2.5"}
+VIDEO_MODEL_VIDEO_REQUIRES_IMAGE = set(VIDEO_MODEL_SD2) - {"sd-2-vip-1080", "sd-2-vip-4k"}
+VIDEO_ASPECT_RATIOS = ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"]
+VIDEO_MODEL_RATIOS = {
+    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_WAN + VIDEO_MODEL_HAPPYWAN, VIDEO_ASPECT_RATIOS),
+    **dict.fromkeys(VIDEO_MODEL_SEEDANCE, ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]),
+}
+VIDEO_MODEL_ORIENTATIONS = {
+    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_WAN + ["minimax-h3"], VIDEO_SIZES),
+    **dict.fromkeys(VIDEO_MODEL_SEEDANCE.union(VIDEO_MODEL_HAPPYWAN), {}),
 }
 VIDEO_MODEL_DURATIONS = {
-    "sd-2-fast-480": [str(i) for i in range(4, 16)],
-    "sd-2-fast-720": [str(i) for i in range(4, 16)],
-    "sd-2-mini-480": [str(i) for i in range(4, 16)],
-    "sd-2-mini-720": [str(i) for i in range(4, 16)],
-    "sd-2-vip-480": [str(i) for i in range(4, 16)],
-    "sd-2-vip-720": [str(i) for i in range(4, 16)],
-    "sd-2-vip-1080": [str(i) for i in range(4, 16)],
-    "sd-2-vip-4k": [str(i) for i in range(4, 16)],
-    "sd-2.5-480": [str(i) for i in range(4, 31)],
-    "sd-2.5-720": [str(i) for i in range(4, 31)],
-    "sd-2.5-1080": [str(i) for i in range(4, 31)],
-    "sd-2.5-4k": [str(i) for i in range(4, 31)],
-    "sd-2.5-flash-480": [str(i) for i in range(4, 31)],
-    "sd-2.5-flash-720": [str(i) for i in range(4, 31)],
-    "Doubao-Seedance-2.0": [str(i) for i in range(4, 16)],
-    "Doubao-Seedance-2.0-fast": [str(i) for i in range(4, 16)],
-    "Doubao-Seedance-2.0-mini": [str(i) for i in range(4, 16)],
-    "Doubao-Seedance-2.5": [str(i) for i in range(4, 31)],
-    "wan-3.0-480": [str(i) for i in range(2, 31)],
-    "wan-3.0-720": [str(i) for i in range(2, 31)],
+    **dict.fromkeys(VIDEO_MODEL_SD2, [str(i) for i in range(4, 16)]),
+    **dict.fromkeys(VIDEO_MODEL_SD25, [str(i) for i in range(4, 31)]),
+    **dict.fromkeys(VIDEO_MODEL_SEEDANCE, [str(i) for i in range(4, 16)] + ["-1"]),
+    **dict.fromkeys(VIDEO_MODEL_WAN, [str(i) for i in range(2, 31)]),
+    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, [str(i) for i in range(4, 46)]),
     "minimax-h3": [str(i) for i in range(5, 16)],
 }
 VIDEO_PROMPT_LIMIT = {
-    "sd-2-fast-480": 10000, "sd-2-fast-720": 10000,
-    "sd-2-mini-480": 10000, "sd-2-mini-720": 10000,
-    "sd-2-vip-480": 10000, "sd-2-vip-720": 10000,
-    "sd-2-vip-1080": 10000, "sd-2-vip-4k": 10000,
-    "sd-2.5-480": 10000, "sd-2.5-720": 10000, "sd-2.5-1080": 10000,
-    "sd-2.5-4k": 10000, "sd-2.5-flash-480": 10000, "sd-2.5-flash-720": 10000,
-    "Doubao-Seedance-2.0": None, "Doubao-Seedance-2.0-fast": None,
-    "Doubao-Seedance-2.0-mini": None, "Doubao-Seedance-2.5": None,
-    "wan-3.0-480": 5000, "wan-3.0-720": 5000,
+    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25, 10000),
+    **dict.fromkeys(VIDEO_MODEL_SEEDANCE, None),
+    **dict.fromkeys(VIDEO_MODEL_WAN, 5000),
+    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, 15000),
     "minimax-h3": 7000,
 }
-VIDEO_MODEL_ORIENTATIONS = {
-    "sd-2-fast-480": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2-fast-720": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2-mini-480": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2-mini-720": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2-vip-480": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2-vip-720": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2-vip-1080": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2-vip-4k": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2.5-480": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2.5-720": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2.5-1080": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2.5-4k": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2.5-flash-480": {"横屏": "landscape", "竖屏": "portrait"},
-    "sd-2.5-flash-720": {"横屏": "landscape", "竖屏": "portrait"},
-    "wan-3.0-480": {"横屏": "landscape", "竖屏": "portrait"},
-    "wan-3.0-720": {"横屏": "landscape", "竖屏": "portrait"},
-    "minimax-h3": {"横屏": "landscape", "竖屏": "portrait"},
-    "Doubao-Seedance-2.0": {},
-    "Doubao-Seedance-2.0-fast": {},
-    "Doubao-Seedance-2.0-mini": {},
-    "Doubao-Seedance-2.5": {},
-}
-VIDEO_MODEL_RATIOS = {
-    "sd-2-fast-480": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2-fast-720": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2-mini-480": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2-mini-720": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2-vip-480": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2-vip-720": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2-vip-1080": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2-vip-4k": ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"],
-    "sd-2.5-480": ["9:16", "3:4", "1:1", "4:3", "16:9"],
-    "sd-2.5-720": ["9:16", "3:4", "1:1", "4:3", "16:9"],
-    "sd-2.5-1080": ["9:16", "3:4", "1:1", "4:3", "16:9"],
-    "sd-2.5-4k": ["9:16", "3:4", "1:1", "4:3", "16:9"],
-    "sd-2.5-flash-480": ["9:16", "3:4", "1:1", "4:3", "16:9"],
-    "sd-2.5-flash-720": ["9:16", "3:4", "1:1", "4:3", "16:9"],
-    "Doubao-Seedance-2.0": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-    "Doubao-Seedance-2.0-fast": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-    "Doubao-Seedance-2.0-mini": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-    "Doubao-Seedance-2.5": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-    "wan-3.0-480": ["9:16", "16:9", "1:1", "3:4", "4:3"],
-    "wan-3.0-720": ["9:16", "16:9", "1:1", "3:4", "4:3"],
-}
 VIDEO_MODEL_MAX_IMAGES_BASE = {
-    "sd-2-fast-480": 9, "sd-2-fast-720": 9,
-    "sd-2-mini-480": 9, "sd-2-mini-720": 9,
-    "sd-2-vip-480": 9, "sd-2-vip-720": 9,
-    "sd-2-vip-1080": 9, "sd-2-vip-4k": 9,
-    "sd-2.5-480": 30, "sd-2.5-720": 30, "sd-2.5-1080": 30,
-    "sd-2.5-4k": 30, "sd-2.5-flash-480": 10, "sd-2.5-flash-720": 10,
-    "Doubao-Seedance-2.0": 9, "Doubao-Seedance-2.0-fast": 9,
-    "Doubao-Seedance-2.0-mini": 9, "Doubao-Seedance-2.5": 30,
-    "wan-3.0-480": 10, "wan-3.0-720": 10,
+    **dict.fromkeys(VIDEO_MODEL_SD2 + list(VIDEO_MODEL_AUDIO_REQUIRES_VISUAL), 9),
+    **{model: 10 if "flash" in model else 30 for model in VIDEO_MODEL_SD25},
+    **dict.fromkeys(VIDEO_MODEL_WAN, 10),
+    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, 50),
+    "Doubao-Seedance-2.5": 30,
     "minimax-h3": 9,
 }
-VIDEO_MODEL_MAX_IMAGES_WITH_VIDEO = dict(VIDEO_MODEL_MAX_IMAGES_BASE)
-VIDEO_MODEL_MAX_VIDEOS = {
-    "sd-2-fast-480": 3, "sd-2-fast-720": 3,
-    "sd-2-mini-480": 3, "sd-2-mini-720": 3,
-    "sd-2-vip-480": 3, "sd-2-vip-720": 3,
-    "sd-2-vip-1080": 0, "sd-2-vip-4k": 0,
-    "sd-2.5-480": 10, "sd-2.5-720": 10, "sd-2.5-1080": 10,
-    "sd-2.5-4k": 0, "sd-2.5-flash-480": 5, "sd-2.5-flash-720": 5,
-    "Doubao-Seedance-2.0": 3, "Doubao-Seedance-2.0-fast": 3,
-    "Doubao-Seedance-2.0-mini": 3, "Doubao-Seedance-2.5": 10,
-    "wan-3.0-480": 0, "wan-3.0-720": 0,
-    "minimax-h3": 0,
-}
 VIDEO_MODEL_MAX_AUDIOS = {
-    "sd-2-fast-480": 3, "sd-2-fast-720": 3,
-    "sd-2-mini-480": 3, "sd-2-mini-720": 3,
-    "sd-2-vip-480": 3, "sd-2-vip-720": 3,
-    "sd-2-vip-1080": 3, "sd-2-vip-4k": 3,
-    "sd-2.5-480": 10, "sd-2.5-720": 10, "sd-2.5-1080": 10,
-    "sd-2.5-4k": 10, "sd-2.5-flash-480": 5, "sd-2.5-flash-720": 5,
-    "Doubao-Seedance-2.0": 3, "Doubao-Seedance-2.0-fast": 3,
-    "Doubao-Seedance-2.0-mini": 3, "Doubao-Seedance-2.5": 10,
-    "wan-3.0-480": 5, "wan-3.0-720": 5,
+    **dict.fromkeys(VIDEO_MODEL_SD2 + list(VIDEO_MODEL_AUDIO_REQUIRES_VISUAL), 3),
+    **{model: 5 if "flash" in model else 10 for model in VIDEO_MODEL_SD25},
+    **dict.fromkeys(VIDEO_MODEL_WAN, 5),
+    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, 10),
+    "Doubao-Seedance-2.5": 10,
     "minimax-h3": 3,
 }
+VIDEO_MODEL_MAX_VIDEOS = {
+    **dict.fromkeys(VIDEO_MODEL_SD2 + list(VIDEO_MODEL_AUDIO_REQUIRES_VISUAL), 3),
+    **{model: 5 if "flash" in model else 10 for model in VIDEO_MODEL_SD25},
+    **dict.fromkeys(VIDEO_MODEL_WAN, 5),
+    **{model: 0 if model.endswith("-nv") else 10 for model in VIDEO_MODEL_HAPPYWAN},
+    **dict.fromkeys((model for model in VIDEO_MODEL_SD25 if model.endswith("-nv")), 0),
+    "Doubao-Seedance-2.5": 10,
+    "minimax-h3": 0,
+}
 VIDEO_MODEL_MAX_IMAGE_TOTAL_BYTES = {
-    "sd-2-fast-480": 30 * 1024 * 1024,
-    "sd-2-fast-720": 30 * 1024 * 1024,
-    "sd-2-mini-480": 30 * 1024 * 1024,
-    "sd-2-mini-720": 30 * 1024 * 1024,
-    "sd-2-vip-480": 30 * 1024 * 1024,
-    "sd-2-vip-720": 30 * 1024 * 1024,
-    "sd-2-vip-1080": 30 * 1024 * 1024, "sd-2-vip-4k": 30 * 1024 * 1024,
-    "sd-2.5-480": 30 * 1024 * 1024,
-    "sd-2.5-720": 30 * 1024 * 1024,
-    "sd-2.5-1080": 30 * 1024 * 1024,
-    "sd-2.5-4k": 30 * 1024 * 1024,
-    "sd-2.5-flash-480": 30 * 1024 * 1024,
-    "sd-2.5-flash-720": 30 * 1024 * 1024,
-    "Doubao-Seedance-2.0": 30 * 1024 * 1024,
-    "Doubao-Seedance-2.0-fast": 30 * 1024 * 1024,
-    "Doubao-Seedance-2.0-mini": 30 * 1024 * 1024,
-    "Doubao-Seedance-2.5": 30 * 1024 * 1024,
-    "wan-3.0-480": 25 * 1024 * 1024,
-    "wan-3.0-720": 25 * 1024 * 1024,
+    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_WAN + list(VIDEO_MODEL_SEEDANCE), 200 * 1024 * 1024),
+    "sd-2.5-4k-nv": 30 * 1024 * 1024,
 }
+VIDEO_MODEL_MAX_IMAGE_BYTES = dict.fromkeys(VIDEO_MODEL_HAPPYWAN + ["minimax-h3"], 20 * 1024 * 1024)
 VIDEO_MODEL_MAX_TOTAL_REFS = {
-    "sd-2-fast-480": 12, "sd-2-fast-720": 12,
-    "sd-2-mini-480": 12, "sd-2-mini-720": 12,
-    "sd-2-vip-480": 12, "sd-2-vip-720": 12,
-    "sd-2-vip-1080": 12, "sd-2-vip-4k": 12,
-    "Doubao-Seedance-2.0": 15, "Doubao-Seedance-2.0-fast": 15,
-    "Doubao-Seedance-2.0-mini": 15, "Doubao-Seedance-2.5": 50,
+    **dict.fromkeys(VIDEO_MODEL_SD2, 12),
+    **dict.fromkeys(VIDEO_MODEL_AUDIO_REQUIRES_VISUAL, 15),
+    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, 50),
+    "Doubao-Seedance-2.5": 50,
 }
-VIDEO_MODEL_MIN_IMAGES = {
-    "minimax-h3": 1,
-}
+VIDEO_MODEL_MIN_IMAGES = {"minimax-h3": 1}
+
+
+def video_duration_label(duration):
+    return "自动" if str(duration) == "-1" else f"{duration}s"
 
 
 def video_reference_token(kind, index, model=None):
@@ -2103,27 +2026,28 @@ class VideoGenerateThread(QThread):
                 "model": self.model,
                 "prompt": prompt,
                 "duration": int(self.duration),
-                "watermark": False,
             }
-            if VIDEO_MODEL_ORIENTATIONS.get(self.model, VIDEO_SIZES):
-                payload["orientation"] = self.size
+            if self.model not in VIDEO_MODEL_HAPPYWAN:
+                payload["watermark"] = False
             if self.sd_size and self.model.startswith("sd-2"):
                 payload["size"] = self.sd_size
-            if self.sd_ratio:
-                payload["ratio"] = self.sd_ratio
-            if self.image_url:
-                if isinstance(self.image_url, str):
-                    payload["images"] = [self.image_url]
-                else:
-                    payload["images"] = list(self.image_url)
-            if self.video_refs:
-                payload["videos"] = list(self.video_refs)
-            if self.audio_refs:
-                payload["audios"] = list(self.audio_refs)
-            if self.start_image_url:
+            if self.model in VIDEO_MODEL_KEYFRAMES and (self.start_image_url or self.end_image_url):
+                if not self.start_image_url:
+                    raise ValueError("使用尾帧时，请先选择首帧")
                 payload["start_image_url"] = self.start_image_url
-            if self.end_image_url:
-                payload["end_image_url"] = self.end_image_url
+                if self.end_image_url:
+                    payload["end_image_url"] = self.end_image_url
+            else:
+                if VIDEO_MODEL_ORIENTATIONS.get(self.model, VIDEO_SIZES):
+                    payload["orientation"] = self.size
+                if self.sd_ratio:
+                    payload["ratio"] = self.sd_ratio
+                if self.image_url:
+                    payload["images"] = [self.image_url] if isinstance(self.image_url, str) else list(self.image_url)
+                if self.video_refs:
+                    payload["videos"] = list(self.video_refs)
+                if self.audio_refs:
+                    payload["audios"] = list(self.audio_refs)
 
         def _log(tag, content):
             append_debug_log(f"[VIDEO {tag}] index={index}: {content}")
@@ -3256,7 +3180,7 @@ def add_video_history_record(prompt, model, orientation, duration, video_paths):
     add_history_record(
         prompt=prompt,
         model=model,
-        quality=f"{duration}s",
+        quality=video_duration_label(duration),
         ratio=orientation,
         img_paths=video_paths,
         kind="video",
@@ -4723,11 +4647,11 @@ class MainWindow(QMainWindow):
         kf_layout.setSpacing(10)
         kf_layout.setContentsMargins(20, 20, 20, 20)
 
-        kf_title = QLabel("首尾帧（Kling 专属，可选）")
+        kf_title = QLabel("首尾帧（可选）")
         kf_title.setObjectName("sectionLabel")
         kf_layout.addWidget(kf_title)
 
-        kf_hint = QLabel("提示：首尾帧模式需同时上传首帧和尾帧")
+        kf_hint = QLabel("比例由首帧决定。参考素材和首尾帧请任选一种。")
         kf_hint.setStyleSheet("color: #f59e0b; font-size: 11px; background: transparent;")
         kf_hint.setWordWrap(True)
         kf_layout.addWidget(kf_hint)
@@ -5189,6 +5113,7 @@ class MainWindow(QMainWindow):
         paths = paths[:slots_left]
         model = self.video_model_combo.currentText()
         max_total_bytes = VIDEO_MODEL_MAX_IMAGE_TOTAL_BYTES.get(model)
+        max_image_bytes = VIDEO_MODEL_MAX_IMAGE_BYTES.get(model)
         existing_total = sum(int(slot.get("size", 0) or 0) for slot in self._vid_img_ref_data_list)
         valid_paths = []
         for path in paths:
@@ -5196,6 +5121,10 @@ class MainWindow(QMainWindow):
                 file_size = os.path.getsize(path)
             except OSError as exc:
                 QMessageBox.warning(self, "提示", f"无法读取图片大小：{os.path.basename(path)} ({exc})")
+                continue
+            if max_image_bytes and file_size > max_image_bytes:
+                max_image_mb = max_image_bytes // (1024 * 1024)
+                QMessageBox.warning(self, "提示", f"{os.path.basename(path)} 超过单张 {max_image_mb}MB 限制")
                 continue
             if max_total_bytes and existing_total + file_size > max_total_bytes:
                 max_total_mb = max_total_bytes // (1024 * 1024)
@@ -5457,31 +5386,26 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
-        slot = self._vid_start_frame if tag == "start" else self._vid_end_frame
-        slot["uploading"] = True
-        slot["name"] = os.path.basename(path)
+        slot_attr = f"_vid_{tag}_frame"
+        slot = {"url": None, "bytes": None, "uploading": True}
+        setattr(self, slot_attr, slot)
         self._refresh_keyframe_thumb(tag)
 
         if not hasattr(self, "_upload_threads"):
             self._upload_threads = []
         thread = UploadRefImageThread(self.api_key, path, tag=f"kf_{tag}_{id(slot)}")
 
-        def _on_ok(_tag, url, img_bytes, s=slot, th=thread, t=tag):
-            s["url"] = url
-            s["bytes"] = img_bytes
-            s["uploading"] = False
-            self._refresh_keyframe_thumb(t)
-            if th in self._upload_threads:
-                self._upload_threads.remove(th)
+        def _on_ok(_tag, url, img_bytes):
+            if slot is getattr(self, slot_attr):
+                slot.update(url=url, bytes=img_bytes, uploading=False)
+                self._refresh_keyframe_thumb(tag)
+            self._upload_threads.remove(thread)
 
-        def _on_fail(_tag, msg, s=slot, th=thread, t=tag):
-            s["uploading"] = False
-            s["url"] = None
-            s["bytes"] = None
-            self._refresh_keyframe_thumb(t)
-            QMessageBox.warning(self, "上传失败", f"{s.get('name','')}: {msg}")
-            if th in self._upload_threads:
-                self._upload_threads.remove(th)
+        def _on_fail(_tag, msg):
+            if slot is getattr(self, slot_attr):
+                self.on_clear_keyframe(tag)
+                QMessageBox.warning(self, "上传失败", f"{os.path.basename(path)}: {msg}")
+            self._upload_threads.remove(thread)
 
         thread.finished_ok.connect(_on_ok)
         thread.failed.connect(_on_fail)
@@ -5489,10 +5413,7 @@ class MainWindow(QMainWindow):
         thread.start()
 
     def on_clear_keyframe(self, tag):
-        slot = self._vid_start_frame if tag == "start" else self._vid_end_frame
-        slot["url"] = None
-        slot["bytes"] = None
-        slot["uploading"] = False
+        setattr(self, f"_vid_{tag}_frame", {"url": None, "bytes": None, "uploading": False})
         self._refresh_keyframe_thumb(tag)
 
     def _refresh_keyframe_thumb(self, tag):
@@ -5527,9 +5448,9 @@ class MainWindow(QMainWindow):
         prev_dur = self.video_duration_combo.currentText()
         self.video_duration_combo.clear()
         durations = VIDEO_MODEL_DURATIONS.get(model, VIDEO_DURATIONS)
-        self.video_duration_combo.addItems(durations)
-        if prev_dur in durations:
-            self.video_duration_combo.setCurrentText(prev_dur)
+        for duration in durations:
+            self.video_duration_combo.addItem("自动" if duration == "-1" else duration, duration)
+        self.video_duration_combo.setCurrentText(prev_dur)
 
         prev_orient = self.video_size_combo.currentText()
         self.video_size_combo.clear()
@@ -5542,6 +5463,7 @@ class MainWindow(QMainWindow):
 
         is_sd = model.startswith("sd-2")
         is_seedance = model in VIDEO_MODEL_SEEDANCE
+        is_happywan = model in VIDEO_MODEL_HAPPYWAN
         max_images = VIDEO_MODEL_MAX_IMAGES_BASE.get(model, 0)
         max_videos = VIDEO_MODEL_MAX_VIDEOS.get(model, 0)
         max_audios = VIDEO_MODEL_MAX_AUDIOS.get(model, 0)
@@ -5550,8 +5472,11 @@ class MainWindow(QMainWindow):
         self.vid_video_ref_card.setVisible(max_videos > 0)
         self.vid_audio_ref_card.setVisible(max_audios > 0)
         self.vid_video_ref_title.setText("参考视频（可选）")
-        video_hint = f"最多 {max_videos} 条，单条 ≤200MB，总时长 ≤15s"
-        video_hint += "，单条 2-15s" if is_seedance else "，单条 3-10s、分辨率 720-2160px"
+        if is_happywan:
+            video_hint = f"最多 {max_videos} 条，单条 1–30s、≤100MB，总时长不超过输出时长"
+        else:
+            video_hint = f"最多 {max_videos} 条，单条 ≤200MB，总时长 ≤15s"
+            video_hint += "，单条 2–15s" if is_seedance else "，单条 3–10s、分辨率 720–2160px"
         if total_refs:
             video_hint += f"；全部素材合计最多 {total_refs} 个"
         self.vid_video_ref_hint.setText(video_hint)
@@ -5567,7 +5492,7 @@ class MainWindow(QMainWindow):
         self.vid_size_label.setVisible(is_sd or is_seedance)
         self.vid_size_combo.setVisible(is_sd or is_seedance)
         self.video_generate_audio_checkbox.setVisible(is_seedance)
-        self.vid_keyframe_card.setVisible(False)
+        self.vid_keyframe_card.setVisible(model in VIDEO_MODEL_KEYFRAMES)
 
         ratios = VIDEO_MODEL_RATIOS.get(model, [])
         previous_ratio = self.vid_ratio_combo.currentText()
@@ -5588,10 +5513,16 @@ class MainWindow(QMainWindow):
         max_bytes = VIDEO_MODEL_MAX_IMAGE_TOTAL_BYTES.get(model)
         if max_bytes:
             image_hint += f"，总大小 ≤{max_bytes // (1024 * 1024)}MB"
-        image_hint += f"，建议单张 ≤20MB；{image_token}"
+        image_hint += "，单张 ≤20MB" if model in VIDEO_MODEL_MAX_IMAGE_BYTES else "，建议单张 ≤20MB"
+        if is_happywan:
+            image_hint += "，短边 ≥400px"
+        image_hint += f"；{image_token}"
         self.vid_img_ref_hint.setText(image_hint)
-        audio_hint = f"最多 {max_audios} 条，单条 ≤15MB，总时长 ≤15s"
-        audio_hint += "，单条 2-15s" if is_seedance else "，单条 3-10s"
+        if is_happywan:
+            audio_hint = f"最多 {max_audios} 条，单条 3–45s、≤15MB，总时长 ≤45s（WAV、MP3）"
+        else:
+            audio_hint = f"最多 {max_audios} 条，单条 ≤15MB，总时长 ≤15s"
+            audio_hint += "，单条 2–15s" if is_seedance else "，单条 3–10s"
         if model in VIDEO_MODEL_AUDIO_REQUIRES_VISUAL:
             audio_hint += "；需同时提供图片或视频"
         self.vid_audio_ref_hint.setText(f"{audio_hint}；{audio_token}")
@@ -5614,9 +5545,6 @@ class MainWindow(QMainWindow):
 
     def _current_max_images(self):
         model = self.video_model_combo.currentText()
-        has_video = len(self._vid_video_ref_url_list) > 0
-        if has_video:
-            return VIDEO_MODEL_MAX_IMAGES_WITH_VIDEO.get(model, 4)
         return VIDEO_MODEL_MAX_IMAGES_BASE.get(model, 4)
 
     def _current_max_videos(self):
@@ -5765,11 +5693,24 @@ class MainWindow(QMainWindow):
         vid_img_urls = [s["url"] for s in self._vid_img_ref_data_list if s.get("url")]
         vid_video_urls = list(self._vid_video_ref_url_list)
         vid_audio_urls = list(self._vid_audio_ref_url_list)
+        start_url = end_url = None
+        if model in VIDEO_MODEL_KEYFRAMES:
+            if self._vid_start_frame["uploading"] or self._vid_end_frame["uploading"]:
+                QMessageBox.warning(self, "提示", "首尾帧正在上传，请稍候")
+                return
+            start_url = self._vid_start_frame["url"]
+            end_url = self._vid_end_frame["url"]
+            if end_url and not start_url:
+                QMessageBox.warning(self, "提示", "使用尾帧时，请先选择首帧")
+                return
+            if start_url and (vid_img_urls or vid_video_urls or vid_audio_urls):
+                QMessageBox.warning(self, "提示", "参考素材和首尾帧请任选一种")
+                return
         total_limit = VIDEO_MODEL_MAX_TOTAL_REFS.get(model)
         if total_limit and len(vid_img_urls) + len(vid_video_urls) + len(vid_audio_urls) > total_limit:
             QMessageBox.warning(self, "提示", f"{model} 的图片、视频和音频合计不能超过 {total_limit} 个")
             return
-        if model.startswith("sd-2-") and vid_video_urls and not vid_img_urls:
+        if model in VIDEO_MODEL_VIDEO_REQUIRES_IMAGE and vid_video_urls and not vid_img_urls:
             QMessageBox.warning(self, "提示", f"{model} 使用参考视频时至少需要 1 张参考图片")
             return
         min_images = VIDEO_MODEL_MIN_IMAGES.get(model, 0)
@@ -5815,10 +5756,12 @@ class MainWindow(QMainWindow):
         if model in VIDEO_MODEL_SEEDANCE and not sd_ratio:
             sd_ratio = "adaptive"
 
-        start_url = None
-        end_url = None
-
-        duration = self.video_duration_combo.currentText()
+        orientation_label = size_label if size_value else sd_ratio or "自动"
+        if start_url:
+            orientation_label = "首帧比例"
+        elif orientation_label == "adaptive":
+            orientation_label = "自动"
+        duration = self.video_duration_combo.currentData()
         params = {
             "prompt": prompt,
             "size": size_value,
@@ -5834,17 +5777,17 @@ class MainWindow(QMainWindow):
             "generate_audio": self.video_generate_audio_checkbox.isChecked(),
             "start_image_url": start_url,
             "end_image_url": end_url,
-            "orientation_label": size_label if size_value else "自动" if sd_ratio == "adaptive" else sd_ratio or "自动",
+            "orientation_label": orientation_label,
         }
         meta_parts = []
         if model.startswith("sd-2"):
             meta_parts.append(sd_size or "自适应")
-        if sd_ratio:
+        if sd_ratio and not start_url:
             meta_parts.append(sd_ratio)
         if video_resolution:
             meta_parts.append(video_resolution)
         summary = {
-            "label": f"{model} · {count}个 · {size_label or sd_ratio or '自动'} · {duration}s",
+            "label": f"{model} · {count}个 · {orientation_label} · {video_duration_label(duration)}",
             "meta": " · ".join(meta_parts),
             "prompt": prompt,
             "count": count,
@@ -6067,7 +6010,7 @@ class MainWindow(QMainWindow):
             "task_id": task.id,
             "prompt": task.params.get("prompt", ""),
             "model": task.params.get("model", ""),
-            "quality": f"{task.params.get('duration','')}s",
+            "quality": video_duration_label(task.params.get("duration", "")),
             "ratio": task.params.get("orientation_label", ""),
             "kind": record_kind,
             "images": video_paths,

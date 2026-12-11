@@ -69,11 +69,11 @@ app = BUNDLE(
     name='GlacierAI.app',
     icon='logo.icns',
     bundle_identifier='com.glacier.ai.tool',
-    version='4.2.2',
+    version='4.2.3',
     info_plist={
         'NSHighResolutionCapable': 'True',
-        'CFBundleShortVersionString': '4.2.2',
-        'CFBundleVersion': '4.2.2',
+        'CFBundleShortVersionString': '4.2.3',
+        'CFBundleVersion': '4.2.3',
         'NSPrincipalClass': 'NSApplication',
     },
 )
