@@ -1,8 +1,8 @@
 {
-  "version": "4.2.2",
-  "notes": "同步 HFSY 当前 21 个视频生成模型，新增豆包 Seedance、SD 2.5 Flash 及高分辨率型号，并更新时长、比例与素材限制。",
+  "version": "4.2.3",
+  "notes": "同步 HFSY 的 37 个视频生成模型，新增 HappyWan 和 SD 2.5 的按次及无视频参考型号，支持首尾帧。",
   "windows": {
-    "url": "https://www.updateglacieraiw.com/downloads/GlacierAI_V4.2.2.exe",
-    "sha256": "75fd5f9d14e40002a84aefdec7e2b2fe83311ed50ed7170ee4c6114398427faf"
+    "url": "https://www.updateglacieraiw.com/downloads/GlacierAI_V4.2.3.exe",
+    "sha256": "ef252b9e909adf90b23529c772ec37bf071c6cccc4a34bed7e20bdbf89d2c5e6"
   }
 }
