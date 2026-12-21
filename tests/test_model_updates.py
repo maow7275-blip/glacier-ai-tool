@@ -22,7 +22,7 @@ def response(data=None, status=200, content=b"", headers=None):
 
 class ModelConfigurationTests(unittest.TestCase):
     def test_image_configuration_is_complete(self):
-        self.assertEqual(app.APP_VERSION, "4.2.3")
+        self.assertEqual(app.APP_VERSION, "4.2.4")
         self.assertEqual(len(app.MODEL_QUALITY), 15)
         for model, qualities in app.MODEL_QUALITY.items():
             with self.subTest(model=model):
@@ -54,11 +54,17 @@ class ModelConfigurationTests(unittest.TestCase):
             "sd-2-fast-480", "sd-2-fast-720", "sd-2-mini-480", "sd-2-mini-720",
             "sd-2-vip-480", "sd-2-vip-720", "sd-2-vip-1080", "sd-2-vip-4k",
             "sd-2.5-480", "sd-2.5-720", "sd-2.5-1080", "sd-2.5-4k",
-            "sd-2.5-flash-480", "sd-2.5-flash-720", "wan-3.0-480", "wan-3.0-720",
+            "sd-2.5-flash-480", "wan-3.0-480", "wan-3.0-720",
+            "sd-2.5-480-draft", "sd-2.5-1080-final",
+            "sd-2.6-720", "sd-2.6-1080", "sd-2.6-4k",
+            "sd-2.6-720-nv", "sd-2.6-1080-nv", "sd-2.6-4k-nv",
+            "sd-2.6-flash-720", "sd-2.6-flash-1080", "sd-2.6-flash-720-fixed",
+            "sd-2.6-flash-720-nv", "sd-2.6-flash-1080-nv",
+            "kling-4.5-480", "kling-4.5-1080",
             "Doubao-Seedance-2.0", "Doubao-Seedance-2.0-fast", "Doubao-Seedance-2.0-mini",
             "Doubao-Seedance-2.5", "minimax-h3",
             "sd-2.5-480-nv", "sd-2.5-720-nv", "sd-2.5-1080-nv", "sd-2.5-4k-nv",
-            "sd-2.5-480-fixed", "sd-2.5-480-fixed-nv", "sd-2.5-flash-720-fixed",
+            "sd-2.5-480-fixed", "sd-2.5-480-fixed-nv",
             "happywan-480", "happywan-720", "happywan-1080",
             "happywan-480-nv", "happywan-720-nv", "happywan-1080-nv",
             "happywan-480-fixed-nv", "happywan-720-fixed-nv", "happywan-1080-fixed-nv",
@@ -251,6 +257,64 @@ class WorkerTests(unittest.TestCase):
                          "https://www.hfsyapi.cn/v1/video/query/video%2F1")
         self.assertEqual(self.get.call_args_list[1].args[0], "https://example.com/video.mp4")
         self.assertNotIn("headers", self.get.call_args_list[1].kwargs)
+
+    def test_kling_text_and_frame_requests_use_separate_fields(self):
+        for frames in (False, True):
+            with self.subTest(frames=frames):
+                self.get.side_effect = [
+                    response({"data": {"status": "completed", "video_url": "https://example.com/video.mp4"}}),
+                    response(content=b"video"),
+                ]
+                self.post.side_effect = [response({"id": "job"})]
+                worker = self.video_worker("kling-4.5-480" if frames else "kling-4.5-1080")
+                if frames:
+                    worker.start_image_url = "https://example.com/start.png"
+                    worker.end_image_url = "https://example.com/end.png"
+                worker._generate_one(0)
+                payload = {"model": worker.model, "prompt": "test prompt", "duration": 5}
+                if frames:
+                    payload.update(start_image_url=worker.start_image_url, end_image_url=worker.end_image_url)
+                else:
+                    payload.update(function_mode="prompt", resolution="1080p", ratio="9:16")
+                self.assertEqual(self.post.call_args.kwargs["json"], payload)
+
+    def test_draft_handles_reference_fields_query_and_authenticated_download(self):
+        self.post.side_effect = [response({"id": "gateway/job"})]
+        self.get.side_effect = [
+            response({"success": True, "data": {
+                "status": "completed", "video_url": "/v1/video/content?id=gateway%2Fjob",
+                "draft_task_id": "provider-draft", "duration": 6, "draft_expires_at": 1997220800,
+            }}),
+            response(content=b"video"),
+        ]
+        worker = self.video_worker(app.VIDEO_DRAFT_MODEL)
+        worker._generate_one(0)
+        self.assertEqual(self.post.call_args.kwargs["json"], {
+            "model": app.VIDEO_DRAFT_MODEL, "prompt": "test prompt", "duration": 5, "ratio": "9:16",
+            "image_urls": ["https://example.com/image.png"],
+            "video_urls": ["https://example.com/reference.mp4"],
+            "audio_urls": ["https://example.com/audio.mp3"],
+        })
+        self.assertEqual(self.get.call_args_list[0].args[0], app.VIDEO_QUERY_URL + "?id=gateway%2Fjob")
+        download = self.get.call_args_list[1]
+        self.assertEqual(download.args[0], "https://www.hfsyapi.cn/v1/video/content?id=gateway%2Fjob")
+        self.assertEqual(download.kwargs["headers"], {"Authorization": "Bearer test-key"})
+        self.assertEqual(worker.drafts[0], {
+            "draft_task_id": "provider-draft", "duration": 6, "draft_expires_at": 1997220800,
+        })
+
+    def test_sample_finalization_sends_only_draft_fields_and_never_reposts(self):
+        self.post.side_effect = [response({"message": "busy"}, status=503)]
+        worker = self.video_worker(app.VIDEO_FINAL_MODEL)
+        worker.draft_task_id = "provider-draft"
+        _, errors = self.collect(worker)
+        worker._generate_one(0)
+        self.post.assert_called_once()
+        self.assertEqual(self.post.call_args.kwargs["json"], {
+            "model": app.VIDEO_FINAL_MODEL, "draft_task_id": "provider-draft", "duration": 5,
+        })
+        self.assertIn("503", errors[0][1])
+        self.get.assert_not_called()
 
     def test_existing_video_orientation_and_result_compatibility(self):
         self.post.side_effect = [response({"id": "video-1"})]
@@ -559,7 +623,7 @@ class ModelInterfaceTests(unittest.TestCase):
 
     def test_flash_reference_quota_and_models_without_video_input(self):
         self.window.video_prompt_input.setPlainText("test")
-        for model in ("sd-2.5-flash-480", "sd-2.5-flash-720", "sd-2.5-flash-720-fixed"):
+        for model in ("sd-2.5-flash-480", "sd-2.6-flash-720", "sd-2.6-flash-720-fixed"):
             with self.subTest(model=model):
                 self.select_video(model)
                 self.window._vid_img_ref_data_list = [{"url": "https://example.com/ref.png"}] * 10
@@ -573,7 +637,8 @@ class ModelInterfaceTests(unittest.TestCase):
                 self.window.scheduler.enqueue.assert_called_once()
                 self.assertIn("5", self.warning.call_args.args[-1])
         for model in ("sd-2.5-480-nv", "sd-2.5-480-fixed-nv", "sd-2.5-4k-nv",
-                      "happywan-480-nv", "happywan-1080-fixed-nv"):
+                      "happywan-480-nv", "happywan-1080-fixed-nv", "sd-2.6-flash-1080-nv",
+                      "sd-2.6-4k-nv"):
             with self.subTest(model=model):
                 self.select_video(model)
                 self.assertTrue(self.window.vid_video_ref_card.isHidden())
@@ -584,6 +649,22 @@ class ModelInterfaceTests(unittest.TestCase):
                 self.select_video(model)
                 self.assertFalse(self.window.vid_video_ref_card.isHidden())
                 self.assertEqual(self.window._current_max_videos(), max_videos)
+
+    def test_completed_sample_populates_final_form_without_submitting(self):
+        self.select_video(app.VIDEO_FINAL_MODEL)
+        self.window.on_generate_video()
+        self.window.scheduler.enqueue.assert_not_called()
+        self.assertTrue(self.window.video_prompt_card.isHidden())
+        self.assertTrue(self.window.vid_img_ref_card.isHidden())
+        self.window._open_video_draft({
+            "draft_task_id": "provider-draft", "duration": 6, "draft_expires_at": 1997220800,
+        })
+        self.window.scheduler.enqueue.assert_not_called()
+        self.window.on_generate_video()
+        task = self.window.scheduler.enqueue.call_args.args[0]
+        self.assertEqual(task.params["model"], app.VIDEO_FINAL_MODEL)
+        self.assertEqual(task.params["draft_task_id"], "provider-draft")
+        self.assertEqual(task.params["duration"], "6")
 
     def test_happywan_controls_and_combined_quota(self):
         self.select_video("happywan-1080")

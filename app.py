@@ -9,7 +9,7 @@ import tempfile
 import time
 import uuid
 from string import Template
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 import requests
 from datetime import datetime
 from PyQt5.QtWidgets import (
@@ -25,7 +25,7 @@ from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize, QPoint, QRect, QTimer, 
 from PyQt5.QtGui import QPixmap, QImage, QFont, QColor, QIcon, QPainter, QLinearGradient, QBrush, QPen, QPainterPath, QCursor
 
 
-APP_VERSION = "4.2.3"
+APP_VERSION = "4.2.4"
 UPDATE_MANIFEST_URLS = (
     "https://www.updateglacieraiw.com/update.json",
     "https://raw.githubusercontent.com/maow7275-blip/glacier-ai-tool/main/update.json",
@@ -223,7 +223,8 @@ IMAGE_POLL_INTERVAL_SECONDS = 5
 IMAGE_GENERATION_TIMEOUT_SECONDS = 30 * 60
 IMAGE_PROMPT_LIMIT = 5000
 VIDEO_API_URL = "https://www.hfsyapi.cn/v1/video/create"
-VIDEO_QUERY_URL_TEMPLATE = "https://www.hfsyapi.cn/v1/video/query/{task_id}"
+VIDEO_QUERY_URL = "https://www.hfsyapi.cn/v1/video/query"
+VIDEO_QUERY_URL_TEMPLATE = VIDEO_QUERY_URL + "/{task_id}"
 FILE_UPLOAD_URL = "https://www.hfsyapi.cn/v1/files/image-upload"
 BALANCE_URL = "https://www.hfsyapi.cn/api/usage/token/fund"
 
@@ -452,6 +453,8 @@ def get_or_make_thumb_for_video(video_path):
         return None
 
 # HFSY 的在线 API 文档按模型广场的在售目录展示模型。
+VIDEO_DRAFT_MODEL = "sd-2.5-480-draft"
+VIDEO_FINAL_MODEL = "sd-2.5-1080-final"
 VIDEO_MODEL_GROUPS = {
     "sd-2 ▸": [
         "sd-2-fast-480", "sd-2-fast-720", "sd-2-mini-480", "sd-2-mini-720",
@@ -459,10 +462,17 @@ VIDEO_MODEL_GROUPS = {
     ],
     "sd-2.5 ▸": [
         "sd-2.5-480", "sd-2.5-720", "sd-2.5-1080", "sd-2.5-4k",
-        "sd-2.5-flash-480", "sd-2.5-flash-720", "sd-2.5-flash-720-fixed",
+        "sd-2.5-flash-480", VIDEO_DRAFT_MODEL, VIDEO_FINAL_MODEL,
         "sd-2.5-480-fixed", "sd-2.5-480-fixed-nv",
         "sd-2.5-480-nv", "sd-2.5-720-nv", "sd-2.5-1080-nv", "sd-2.5-4k-nv",
     ],
+    "sd-2.6 ▸": [
+        "sd-2.6-720", "sd-2.6-1080", "sd-2.6-4k",
+        "sd-2.6-720-nv", "sd-2.6-1080-nv", "sd-2.6-4k-nv",
+        "sd-2.6-flash-720", "sd-2.6-flash-1080", "sd-2.6-flash-720-fixed",
+        "sd-2.6-flash-720-nv", "sd-2.6-flash-1080-nv",
+    ],
+    "可灵 4.5 ▸": ["kling-4.5-480", "kling-4.5-1080"],
     "Doubao Seedance ▸": [
         "Doubao-Seedance-2.0", "Doubao-Seedance-2.0-fast",
         "Doubao-Seedance-2.0-mini", "Doubao-Seedance-2.5",
@@ -478,70 +488,94 @@ VIDEO_MODELS = [*VIDEO_MODEL_GROUPS, "minimax-h3"]
 VIDEO_MODELS_HIDDEN = []
 VIDEO_MODEL_SD2 = VIDEO_MODEL_GROUPS["sd-2 ▸"]
 VIDEO_MODEL_SD25 = VIDEO_MODEL_GROUPS["sd-2.5 ▸"]
+VIDEO_MODEL_SD26 = VIDEO_MODEL_GROUPS["sd-2.6 ▸"]
+VIDEO_MODEL_KLING_RESOLUTIONS = {"kling-4.5-480": "480p", "kling-4.5-1080": "1080p"}
 VIDEO_MODEL_SEEDANCE = set(VIDEO_MODEL_GROUPS["Doubao Seedance ▸"])
 VIDEO_MODEL_WAN = VIDEO_MODEL_GROUPS["wan-3.0 ▸"]
 VIDEO_MODEL_HAPPYWAN = VIDEO_MODEL_GROUPS["HappyWan ▸"]
-VIDEO_MODEL_KEYFRAMES = set(VIDEO_MODEL_SD25 + VIDEO_MODEL_HAPPYWAN)
+VIDEO_MODEL_SD_QUALITY = set(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_SD26) - {
+    VIDEO_DRAFT_MODEL, VIDEO_FINAL_MODEL,
+}
+VIDEO_MODEL_KEYFRAMES = set(VIDEO_MODEL_SD25 + VIDEO_MODEL_HAPPYWAN + list(VIDEO_MODEL_KLING_RESOLUTIONS)) - {
+    VIDEO_FINAL_MODEL,
+}
 VIDEO_MODEL_RESOLUTIONS = {
     "Doubao-Seedance-2.0": ["480p", "720p", "1080p", "4k"],
     "Doubao-Seedance-2.0-fast": ["480p", "720p"],
     "Doubao-Seedance-2.0-mini": ["480p", "720p"],
     "Doubao-Seedance-2.5": ["480p", "720p", "1080p"],
 }
-VIDEO_MODEL_DEFAULT_RATIOS = dict.fromkeys(VIDEO_MODEL_SEEDANCE, "16:9")
+VIDEO_MODEL_DEFAULT_RATIOS = dict.fromkeys(
+    VIDEO_MODEL_SEEDANCE.union(VIDEO_MODEL_KLING_RESOLUTIONS, {VIDEO_DRAFT_MODEL}), "16:9",
+)
 VIDEO_MODEL_AUDIO_REQUIRES_VISUAL = VIDEO_MODEL_SEEDANCE - {"Doubao-Seedance-2.5"}
 VIDEO_MODEL_VIDEO_REQUIRES_IMAGE = set(VIDEO_MODEL_SD2) - {"sd-2-vip-1080", "sd-2-vip-4k"}
 VIDEO_ASPECT_RATIOS = ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"]
 VIDEO_MODEL_RATIOS = {
-    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_WAN + VIDEO_MODEL_HAPPYWAN, VIDEO_ASPECT_RATIOS),
+    **dict.fromkeys(
+        VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_SD26 + VIDEO_MODEL_WAN
+        + VIDEO_MODEL_HAPPYWAN + list(VIDEO_MODEL_KLING_RESOLUTIONS),
+        VIDEO_ASPECT_RATIOS,
+    ),
     **dict.fromkeys(VIDEO_MODEL_SEEDANCE, ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]),
+    VIDEO_FINAL_MODEL: [],
 }
 VIDEO_MODEL_ORIENTATIONS = {
-    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_WAN + ["minimax-h3"], VIDEO_SIZES),
-    **dict.fromkeys(VIDEO_MODEL_SEEDANCE.union(VIDEO_MODEL_HAPPYWAN), {}),
+    **dict.fromkeys(VIDEO_MODEL_SD_QUALITY.union(VIDEO_MODEL_WAN, {"minimax-h3"}), VIDEO_SIZES),
+    **dict.fromkeys(VIDEO_MODEL_DEFAULT_RATIOS.keys() | set(VIDEO_MODEL_HAPPYWAN) | {VIDEO_FINAL_MODEL}, {}),
 }
 VIDEO_MODEL_DURATIONS = {
     **dict.fromkeys(VIDEO_MODEL_SD2, [str(i) for i in range(4, 16)]),
-    **dict.fromkeys(VIDEO_MODEL_SD25, [str(i) for i in range(4, 31)]),
+    **dict.fromkeys(VIDEO_MODEL_SD25 + VIDEO_MODEL_SD26, [str(i) for i in range(4, 31)]),
     **dict.fromkeys(VIDEO_MODEL_SEEDANCE, [str(i) for i in range(4, 16)] + ["-1"]),
     **dict.fromkeys(VIDEO_MODEL_WAN, [str(i) for i in range(2, 31)]),
-    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, [str(i) for i in range(4, 46)]),
+    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN + list(VIDEO_MODEL_KLING_RESOLUTIONS), [str(i) for i in range(4, 46)]),
     "minimax-h3": [str(i) for i in range(5, 16)],
 }
 VIDEO_PROMPT_LIMIT = {
-    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25, 10000),
+    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + list(VIDEO_MODEL_KLING_RESOLUTIONS), 10000),
     **dict.fromkeys(VIDEO_MODEL_SEEDANCE, None),
     **dict.fromkeys(VIDEO_MODEL_WAN, 5000),
-    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, 15000),
+    **dict.fromkeys(VIDEO_MODEL_HAPPYWAN + VIDEO_MODEL_SD26, 15000),
+    VIDEO_FINAL_MODEL: None,
     "minimax-h3": 7000,
 }
 VIDEO_MODEL_MAX_IMAGES_BASE = {
     **dict.fromkeys(VIDEO_MODEL_SD2 + list(VIDEO_MODEL_AUDIO_REQUIRES_VISUAL), 9),
-    **{model: 10 if "flash" in model else 30 for model in VIDEO_MODEL_SD25},
+    **{model: 10 if "flash" in model else 30 for model in VIDEO_MODEL_SD25 + VIDEO_MODEL_SD26},
     **dict.fromkeys(VIDEO_MODEL_WAN, 10),
     **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, 50),
+    **dict.fromkeys(VIDEO_MODEL_KLING_RESOLUTIONS, 0),
+    VIDEO_FINAL_MODEL: 0,
     "Doubao-Seedance-2.5": 30,
     "minimax-h3": 9,
 }
 VIDEO_MODEL_MAX_AUDIOS = {
     **dict.fromkeys(VIDEO_MODEL_SD2 + list(VIDEO_MODEL_AUDIO_REQUIRES_VISUAL), 3),
-    **{model: 5 if "flash" in model else 10 for model in VIDEO_MODEL_SD25},
+    **{model: 5 if "flash" in model else 10 for model in VIDEO_MODEL_SD25 + VIDEO_MODEL_SD26},
     **dict.fromkeys(VIDEO_MODEL_WAN, 5),
     **dict.fromkeys(VIDEO_MODEL_HAPPYWAN, 10),
+    **dict.fromkeys(VIDEO_MODEL_KLING_RESOLUTIONS, 0),
+    VIDEO_FINAL_MODEL: 0,
     "Doubao-Seedance-2.5": 10,
     "minimax-h3": 3,
 }
 VIDEO_MODEL_MAX_VIDEOS = {
     **dict.fromkeys(VIDEO_MODEL_SD2 + list(VIDEO_MODEL_AUDIO_REQUIRES_VISUAL), 3),
-    **{model: 5 if "flash" in model else 10 for model in VIDEO_MODEL_SD25},
+    **{model: 5 if "flash" in model else 10 for model in VIDEO_MODEL_SD25 + VIDEO_MODEL_SD26},
     **dict.fromkeys(VIDEO_MODEL_WAN, 5),
     **{model: 0 if model.endswith("-nv") else 10 for model in VIDEO_MODEL_HAPPYWAN},
-    **dict.fromkeys((model for model in VIDEO_MODEL_SD25 if model.endswith("-nv")), 0),
+    **dict.fromkeys((model for model in VIDEO_MODEL_SD25 + VIDEO_MODEL_SD26 if model.endswith("-nv")), 0),
+    **dict.fromkeys(VIDEO_MODEL_KLING_RESOLUTIONS, 0),
+    VIDEO_FINAL_MODEL: 0,
     "Doubao-Seedance-2.5": 10,
     "minimax-h3": 0,
 }
 VIDEO_MODEL_MAX_IMAGE_TOTAL_BYTES = {
-    **dict.fromkeys(VIDEO_MODEL_SD2 + VIDEO_MODEL_SD25 + VIDEO_MODEL_WAN + list(VIDEO_MODEL_SEEDANCE), 200 * 1024 * 1024),
+    **dict.fromkeys(
+        VIDEO_MODEL_SD_QUALITY.union(VIDEO_MODEL_WAN, VIDEO_MODEL_SEEDANCE, {VIDEO_DRAFT_MODEL}),
+        200 * 1024 * 1024,
+    ),
     "sd-2.5-4k-nv": 30 * 1024 * 1024,
 }
 VIDEO_MODEL_MAX_IMAGE_BYTES = dict.fromkeys(VIDEO_MODEL_HAPPYWAN + ["minimax-h3"], 20 * 1024 * 1024)
@@ -1968,7 +2002,7 @@ class VideoGenerateThread(QThread):
     error = pyqtSignal(int, str)
     all_done = pyqtSignal()
 
-    def __init__(self, api_key, prompt, size, duration, count=1, image_url=None, model="sd-2-fast-480", video_refs=None, audio_refs=None, sd_size=None, sd_ratio=None, start_image_url=None, end_image_url=None, video_resolution=None, generate_audio=True):
+    def __init__(self, api_key, prompt, size, duration, count=1, image_url=None, model="sd-2-fast-480", video_refs=None, audio_refs=None, sd_size=None, sd_ratio=None, start_image_url=None, end_image_url=None, video_resolution=None, generate_audio=True, draft_task_id=None):
         super().__init__()
         self.api_key = api_key
         self.prompt = prompt
@@ -1985,6 +2019,8 @@ class VideoGenerateThread(QThread):
         self.end_image_url = end_image_url
         self.video_resolution = video_resolution
         self.generate_audio = generate_audio
+        self.draft_task_id = draft_task_id
+        self.drafts = {}
 
     def _generate_one(self, index):
         import time
@@ -1998,7 +2034,18 @@ class VideoGenerateThread(QThread):
             original = kind if self.model in VIDEO_MODEL_AUDIO_REQUIRES_VISUAL else label
             replacement = label if self.model in VIDEO_MODEL_AUDIO_REQUIRES_VISUAL else kind
             prompt = re.sub(rf"@{original}(\d+)(?![0-9A-Za-z_])", rf"@{replacement}\1", prompt)
-        if self.model in VIDEO_MODEL_SEEDANCE:
+        is_draft = self.model == VIDEO_DRAFT_MODEL
+        is_final = self.model == VIDEO_FINAL_MODEL
+        kling_resolution = VIDEO_MODEL_KLING_RESOLUTIONS.get(self.model)
+        if is_final:
+            if not self.draft_task_id or str(self.duration) not in VIDEO_MODEL_DURATIONS[VIDEO_FINAL_MODEL]:
+                raise ValueError("请填写样片 ID 和样片实际时长")
+            payload = {
+                "model": self.model,
+                "draft_task_id": self.draft_task_id,
+                "duration": int(self.duration),
+            }
+        elif self.model in VIDEO_MODEL_SEEDANCE:
             content = [{"type": "text", "text": prompt}]
             images = [self.image_url] if isinstance(self.image_url, str) else list(self.image_url or [])
             references = images + list(self.video_refs or []) + list(self.audio_refs or [])
@@ -2027,9 +2074,9 @@ class VideoGenerateThread(QThread):
                 "prompt": prompt,
                 "duration": int(self.duration),
             }
-            if self.model not in VIDEO_MODEL_HAPPYWAN:
+            if self.model not in VIDEO_MODEL_HAPPYWAN and not (is_draft or kling_resolution):
                 payload["watermark"] = False
-            if self.sd_size and self.model.startswith("sd-2"):
+            if self.sd_size and self.model in VIDEO_MODEL_SD_QUALITY:
                 payload["size"] = self.sd_size
             if self.model in VIDEO_MODEL_KEYFRAMES and (self.start_image_url or self.end_image_url):
                 if not self.start_image_url:
@@ -2040,26 +2087,34 @@ class VideoGenerateThread(QThread):
             else:
                 if VIDEO_MODEL_ORIENTATIONS.get(self.model, VIDEO_SIZES):
                     payload["orientation"] = self.size
-                if self.sd_ratio:
-                    payload["ratio"] = self.sd_ratio
-                if self.image_url:
-                    payload["images"] = [self.image_url] if isinstance(self.image_url, str) else list(self.image_url)
-                if self.video_refs:
-                    payload["videos"] = list(self.video_refs)
-                if self.audio_refs:
-                    payload["audios"] = list(self.audio_refs)
+                ratio = self.sd_ratio or VIDEO_MODEL_DEFAULT_RATIOS.get(self.model)
+                if ratio:
+                    payload["ratio"] = ratio
+                if kling_resolution:
+                    payload.update(function_mode="prompt", resolution=kling_resolution)
+                else:
+                    references = (
+                        ("image", self.image_url),
+                        ("video", self.video_refs),
+                        ("audio", self.audio_refs),
+                    )
+                    for kind, urls in references:
+                        if urls:
+                            key = f"{kind}_urls" if is_draft else f"{kind}s"
+                            payload[key] = [urls] if isinstance(urls, str) else list(urls)
 
         def _log(tag, content):
             append_debug_log(f"[VIDEO {tag}] index={index}: {content}")
 
         self.progress.emit(f"第{index+1}个视频: 正在提交请求...")
         resp = None
-        for attempt in range(3):
+        attempts = 1 if is_draft or is_final else 3
+        for attempt in range(attempts):
             resp = requests.post(VIDEO_API_URL, headers=headers, json=payload, timeout=(15, 600))
             _log("POST", f"attempt={attempt}, status={resp.status_code}, body={resp.text[:800]}")
             if resp.status_code in (200, 201, 202):
                 break
-            if resp.status_code == 429 and attempt < 2:
+            if resp.status_code == 429 and attempt < attempts - 1:
                 try:
                     wait = max(1, int(resp.headers.get("Retry-After", "5")))
                 except (TypeError, ValueError):
@@ -2067,7 +2122,7 @@ class VideoGenerateThread(QThread):
                 self.progress.emit(f"第{index+1}个视频被限流，{wait}秒后重试...")
                 time.sleep(wait)
                 continue
-            if resp.status_code in (500, 502, 503, 504) and attempt < 2:
+            if resp.status_code in (500, 502, 503, 504) and attempt < attempts - 1:
                 wait = (attempt + 1) * 3
                 self.progress.emit(f"第{index+1}个视频遇到服务器错误，{wait}秒后重试...")
                 time.sleep(wait)
@@ -2078,6 +2133,9 @@ class VideoGenerateThread(QThread):
             return
 
         data = resp.json()
+        if data.get("success") is False:
+            self.error.emit(index, f"第{index+1}个视频提交失败: {data.get('message') or '未知错误'}")
+            return
         task_id = data.get("id") or data.get("task_id")
         if isinstance(data.get("data"), dict):
             task_id = task_id or data["data"].get("id")
@@ -2087,7 +2145,11 @@ class VideoGenerateThread(QThread):
             return
 
         self.progress.emit(f"第{index+1}个视频: 任务已提交，等待生成...")
-        query_url = VIDEO_QUERY_URL_TEMPLATE.format(task_id=quote(str(task_id), safe=""))
+        encoded_task_id = quote(str(task_id), safe="")
+        if is_draft or is_final:
+            query_url = f"{VIDEO_QUERY_URL}?id={encoded_task_id}"
+        else:
+            query_url = VIDEO_QUERY_URL_TEMPLATE.format(task_id=encoded_task_id)
 
         poll_started = time.monotonic()
         poll_deadline = poll_started + VIDEO_GENERATION_TIMEOUT_SECONDS
@@ -2144,10 +2206,25 @@ class VideoGenerateThread(QThread):
                 _log("COMPLETED", f"poll_iter={poll_count - 1}, elapsed={elapsed}s, url={video_url[:120]}")
                 self.progress.emit(f"第{index+1}个视频: 正在下载...")
                 dl_start = time.time()
-                vid_resp = requests.get(video_url, timeout=(15, 300))
+                download_url = urljoin(VIDEO_API_URL, video_url)
+                download_origin = urlsplit(download_url)
+                api_origin = urlsplit(VIDEO_API_URL)
+                download_options = {}
+                if (download_origin.scheme, download_origin.netloc) == (api_origin.scheme, api_origin.netloc):
+                    download_options["headers"] = {"Authorization": headers["Authorization"]}
+                vid_resp = requests.get(download_url, timeout=(15, 300), **download_options)
                 dl_elapsed = time.time() - dl_start
                 _log("DOWNLOAD", f"status={vid_resp.status_code}, bytes={len(vid_resp.content)}, elapsed={dl_elapsed:.1f}s")
                 if vid_resp.status_code == 200:
+                    if is_draft:
+                        draft_id = inner.get("draft_task_id")
+                        duration = inner.get("duration")
+                        if isinstance(draft_id, str) and draft_id.strip() and type(duration) is int:
+                            self.drafts[index] = {
+                                "draft_task_id": draft_id,
+                                "duration": duration,
+                                "draft_expires_at": inner.get("draft_expires_at"),
+                            }
                     self.one_finished.emit(index, vid_resp.content)
                 else:
                     self.error.emit(index, f"第{index+1}个视频下载失败 ({vid_resp.status_code})")
@@ -2201,6 +2278,7 @@ class Task:
         self.summary = summary
         self.status = "pending"
         self.results = []
+        self.result_indices = []
         self.error_msg = ""
         self.progress_message = ""
         self.thread = None
@@ -2280,6 +2358,7 @@ class TaskScheduler(QObject):
             return False
         t.status = "pending"
         t.results = []
+        t.result_indices = []
         t.error_msg = ""
         t.progress_message = ""
         t.done_count = 0
@@ -2314,6 +2393,7 @@ class TaskScheduler(QObject):
         if not t:
             return
         t.results.append(data)
+        t.result_indices.append(index)
         t.done_count += 1
         self.task_state_changed.emit(task_id)
 
@@ -4519,8 +4599,10 @@ class MainWindow(QMainWindow):
         self.video_prompt_input.set_mention_provider(self._mention_candidates)
         pc_layout.addWidget(self.video_prompt_input)
         left_layout.addWidget(prompt_card)
+        self.video_prompt_card = prompt_card
 
         vid_ref_card = QFrame()
+        self.vid_img_ref_card = vid_ref_card
         vid_ref_card.setObjectName("glassPanel")
         vid_ref_layout = QVBoxLayout(vid_ref_card)
         vid_ref_layout.setSpacing(10)
@@ -4727,6 +4809,7 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.video_size_combo, 7, 0)
 
         l3 = QLabel("时长（秒）")
+        self.video_duration_label = l3
         l3.setObjectName("paramLabel")
         grid.addWidget(l3, 2, 0)
         self.video_duration_combo = QComboBox()
@@ -4764,6 +4847,13 @@ class MainWindow(QMainWindow):
         self.video_generate_audio_checkbox.setChecked(True)
         self.video_generate_audio_checkbox.setVisible(False)
         grid.addWidget(self.video_generate_audio_checkbox, 7, 1)
+
+        self.video_draft_label = QLabel("样片 ID")
+        self.video_draft_label.setObjectName("paramLabel")
+        grid.addWidget(self.video_draft_label, 8, 0, 1, 2)
+        self.video_draft_input = QLineEdit()
+        self.video_draft_input.setPlaceholderText("填写样片 ID，或从生成历史中选择样片")
+        grid.addWidget(self.video_draft_input, 9, 0, 1, 2)
 
         pm_layout.addLayout(grid)
         pm_layout.addSpacing(8)
@@ -5445,12 +5535,21 @@ class MainWindow(QMainWindow):
             return
 
         self.video_model_combo.setToolTip(model)
+        is_final = model == VIDEO_FINAL_MODEL
+        self.video_prompt_card.setVisible(not is_final)
+        self.video_draft_label.setVisible(is_final)
+        self.video_draft_input.setVisible(is_final)
+        self.video_duration_label.setText("样片实际时长（秒）" if is_final else "时长（秒）")
+        self.video_gen_btn.setText("⚡  生成 1080p 正片" if is_final else "⚡  生成视频")
         prev_dur = self.video_duration_combo.currentText()
         self.video_duration_combo.clear()
         durations = VIDEO_MODEL_DURATIONS.get(model, VIDEO_DURATIONS)
         for duration in durations:
             self.video_duration_combo.addItem("自动" if duration == "-1" else duration, duration)
-        self.video_duration_combo.setCurrentText(prev_dur)
+        if is_final:
+            self.video_duration_combo.setCurrentIndex(-1)
+        else:
+            self.video_duration_combo.setCurrentText(prev_dur)
 
         prev_orient = self.video_size_combo.currentText()
         self.video_size_combo.clear()
@@ -5461,7 +5560,7 @@ class MainWindow(QMainWindow):
         self.video_orientation_label.setVisible(bool(orientations))
         self.video_size_combo.setVisible(bool(orientations))
 
-        is_sd = model.startswith("sd-2")
+        is_sd = model in VIDEO_MODEL_SD_QUALITY
         is_seedance = model in VIDEO_MODEL_SEEDANCE
         is_happywan = model in VIDEO_MODEL_HAPPYWAN
         max_images = VIDEO_MODEL_MAX_IMAGES_BASE.get(model, 0)
@@ -5469,6 +5568,7 @@ class MainWindow(QMainWindow):
         max_audios = VIDEO_MODEL_MAX_AUDIOS.get(model, 0)
         total_refs = VIDEO_MODEL_MAX_TOTAL_REFS.get(model)
 
+        self.vid_img_ref_card.setVisible(max_images > 0)
         self.vid_video_ref_card.setVisible(max_videos > 0)
         self.vid_audio_ref_card.setVisible(max_audios > 0)
         self.vid_video_ref_title.setText("参考视频（可选）")
@@ -5500,7 +5600,7 @@ class MainWindow(QMainWindow):
         self.vid_ratio_combo.addItems(["自动"] + ratios)
         if previous_ratio in ratios:
             self.vid_ratio_combo.setCurrentText(previous_ratio)
-        elif is_seedance:
+        elif model in VIDEO_MODEL_DEFAULT_RATIOS:
             self.vid_ratio_combo.setCurrentText(VIDEO_MODEL_DEFAULT_RATIOS[model])
         self.vid_ratio_label.setVisible(bool(ratios))
         self.vid_ratio_combo.setVisible(bool(ratios))
@@ -5527,6 +5627,8 @@ class MainWindow(QMainWindow):
             audio_hint += "；需同时提供图片或视频"
         self.vid_audio_ref_hint.setText(f"{audio_hint}；{audio_token}")
 
+        if is_final:
+            return
         max_imgs = self._current_max_images()
         max_vids = self._current_max_videos()
         max_auds = VIDEO_MODEL_MAX_AUDIOS.get(model, 0)
@@ -5670,12 +5772,30 @@ class MainWindow(QMainWindow):
         self.footer_status.setText(f"任务 #{task.id} 已加入队列")
 
     def on_generate_video(self):
+        model = self.video_model_combo.currentText()
+        if model == VIDEO_FINAL_MODEL:
+            draft_id = self.video_draft_input.text().strip()
+            duration = self.video_duration_combo.currentData()
+            if not draft_id or duration is None:
+                QMessageBox.warning(self, "提示", "请填写样片 ID 并选择样片实际时长")
+                return
+            count = int(self.vid_count_combo.currentText())
+            params = {
+                "model": model, "draft_task_id": draft_id, "duration": duration, "count": count,
+                "prompt": "", "size": None,
+            }
+            summary = {
+                "label": f"{model} · {count}个 · {video_duration_label(duration)}",
+                "meta": "1080p 正片", "prompt": "", "count": count,
+            }
+            self._enqueue_video_task(params, summary)
+            return
+
         prompt = self.video_prompt_input.toPlainText().strip()
         if not prompt:
             QMessageBox.warning(self, "提示", "请输入提示词")
             return
 
-        model = self.video_model_combo.currentText()
         limit = VIDEO_PROMPT_LIMIT.get(model)
         if limit and len(prompt) > limit:
             QMessageBox.warning(self, "提示", f"{model} 提示词不能超过 {limit} 字（当前 {len(prompt)} 字）")
@@ -5744,7 +5864,7 @@ class MainWindow(QMainWindow):
                 max_total_mb = max_image_total_bytes // (1024 * 1024)
                 QMessageBox.warning(self, "提示", f"{model} 的参考图总大小不能超过 {max_total_mb}MB")
                 return
-        size_choice = self.vid_size_combo.currentText() if model.startswith("sd-2") else ""
+        size_choice = self.vid_size_combo.currentText() if model in VIDEO_MODEL_SD_QUALITY else ""
         sd_size = size_choice if size_choice in ("large", "small") else None
 
         sd_ratio = None
@@ -5780,7 +5900,7 @@ class MainWindow(QMainWindow):
             "orientation_label": orientation_label,
         }
         meta_parts = []
-        if model.startswith("sd-2"):
+        if model in VIDEO_MODEL_SD_QUALITY:
             meta_parts.append(sd_size or "自适应")
         if sd_ratio and not start_url:
             meta_parts.append(sd_ratio)
@@ -5792,6 +5912,9 @@ class MainWindow(QMainWindow):
             "prompt": prompt,
             "count": count,
         }
+        self._enqueue_video_task(params, summary)
+
+    def _enqueue_video_task(self, params, summary):
         task = Task("video", params, summary)
         if not self.scheduler.enqueue(task):
             QMessageBox.warning(self, "提示", f"队列已满（{self.scheduler.max_queue}/{self.scheduler.max_queue}），请等待")
@@ -5820,6 +5943,7 @@ class MainWindow(QMainWindow):
                 end_image_url=p.get("end_image_url"),
                 video_resolution=p.get("video_resolution"),
                 generate_audio=p.get("generate_audio", True),
+                draft_task_id=p.get("draft_task_id"),
             )
         task.thread = thread
         thread.one_finished.connect(lambda idx, data, tid=tid: self.scheduler.on_task_one_finished(tid, idx, data))
@@ -6005,7 +6129,7 @@ class MainWindow(QMainWindow):
                 pass
         record_kind = "video" if video_paths else "video_failed"
         records = load_history()
-        records.insert(0, {
+        record = {
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "task_id": task.id,
             "prompt": task.params.get("prompt", ""),
@@ -6017,7 +6141,16 @@ class MainWindow(QMainWindow):
             "status": task.status,
             "error": task.error_msg,
             "expected": task.total,
-        })
+        }
+        if task.params.get("model") == VIDEO_DRAFT_MODEL:
+            drafts = {
+                filename: task.thread.drafts[idx]
+                for idx, filename in zip(task.result_indices, video_paths)
+                if idx in task.thread.drafts
+            }
+            if drafts:
+                record["drafts"] = drafts
+        records.insert(0, record)
         if len(records) > 200:
             records = records[:200]
         save_history(records)
@@ -6178,6 +6311,14 @@ class MainWindow(QMainWindow):
             meta_lbl.setStyleSheet(f"color: {theme['text_muted']}; font-size: 11px; border: none; background: transparent;")
             info_layout.addWidget(meta_lbl)
 
+            for number, (filename, draft) in enumerate(record.get("drafts", {}).items(), 1):
+                final_btn = QPushButton(f"用样片 {number} 生成正片")
+                final_btn.setObjectName("refBtn")
+                final_btn.setCursor(Qt.PointingHandCursor)
+                final_btn.setToolTip(filename)
+                final_btn.clicked.connect(lambda checked, item=draft: self._open_video_draft(item))
+                info_layout.addWidget(final_btn, alignment=Qt.AlignLeft)
+
             error_text = str(record.get("error") or "").strip()
             if error_text:
                 error_lbl = QLabel(error_text)
@@ -6214,6 +6355,17 @@ class MainWindow(QMainWindow):
             self.history_layout.addWidget(card)
 
         self.history_layout.addStretch()
+
+    def _open_video_draft(self, draft):
+        expires_at = draft.get("draft_expires_at")
+        if isinstance(expires_at, (int, float)) and expires_at <= time.time():
+            QMessageBox.warning(self, "提示", "此样片已过期，请重新生成样片")
+            return
+        self.video_model_combo._select_model(VIDEO_FINAL_MODEL)
+        self.video_draft_input.setText(draft["draft_task_id"])
+        self.video_duration_combo.setCurrentText(str(draft["duration"]))
+        self.vid_count_combo.setCurrentText("1")
+        self._switch_nav(1)
 
     def _download_history_images(self, img_files, labels=None):
         download_files = []
