@@ -1,8 +1,8 @@
 {
-  "version": "4.2.3",
-  "notes": "同步 HFSY 的 37 个视频生成模型，新增 HappyWan 和 SD 2.5 的按次及无视频参考型号，支持首尾帧。",
+  "version": "4.2.4",
+  "notes": "同步 HFSY 的 50 个视频模型，新增 SD 2.6、可灵 4.5 和 SD 2.5 样片转正片。",
   "windows": {
-    "url": "https://www.updateglacieraiw.com/downloads/GlacierAI_V4.2.3.exe",
-    "sha256": "ef252b9e909adf90b23529c772ec37bf071c6cccc4a34bed7e20bdbf89d2c5e6"
+    "url": "https://www.updateglacieraiw.com/downloads/GlacierAI_V4.2.4.exe",
+    "sha256": "4870aa63d33ff0326b968bb6a2dc9d987806a94da7c8b96415c402a8af97baa3"
   }
 }
